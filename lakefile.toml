@@ -1,9 +1,13 @@
 name = "cbor"
 version = "0.1.0"
 defaultTargets = ["cbor"]
+testDriver = "CborTest"
 
 [[lean_lib]]
 name = "Cbor"
+
+[[lean_lib]]
+name = "CborTest"
 
 [[lean_exe]]
 name = "cbor"
