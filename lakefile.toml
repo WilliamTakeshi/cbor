@@ -8,3 +8,8 @@ name = "Cbor"
 [[lean_exe]]
 name = "cbor"
 root = "Main"
+
+[[require]]
+name = "batteries"
+scope = "leanprover-community"
+rev = "v4.36.0"
