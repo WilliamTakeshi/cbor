@@ -10,7 +10,7 @@ inductive Value where
   | map (v: List (Value × Value))
   | tag (n : UInt64) (v : Value)
   | simple (v: UInt8)
-deriving Repr
+deriving Repr, BEq
 
 def initialByte (majorType : Fin 8) (additionalInfo : UInt8) : UInt8 :=
   (majorType.val.toUInt8 <<< 5) ||| additionalInfo
@@ -178,8 +178,43 @@ theorem decodeHead_encodeHead (m : Fin 8) (n : UInt64) (rest : List UInt8) :
 
 namespace Value
 
-def encode(v: Value): List UInt8 := sorry
-def decode(bytes: List UInt8): Option (Value × List UInt8) := sorry
+def encode(v: Value): List UInt8 :=
+  match v with
+  | uint n => encodeHead 0 n
+  | negint n => encodeHead 1 n
+  | bytes bs => encodeHead 2 bs.length.toUInt64 ++ bs
+  | simple s => encodeHead 7 s.toUInt64
+  | _ => [] -- TODO: text, array, map, tag
+
+#guard (Value.uint 1000).encode == [0x19, 0x03, 0xe8]
+#guard (Value.negint 99).encode == [0x38, 0x63]          -- -100
+#guard (Value.bytes [1, 2, 3, 4]).encode == [0x44, 0x01, 0x02, 0x03, 0x04]
+#guard (Value.simple 21).encode == [0xf5]                -- true
+
+def decode(bytes: List UInt8): Option (Value × List UInt8) := do
+  let (majorType, n, rest) <- decodeHead bytes
+  match majorType with
+  | 0 => some (Value.uint n, rest)
+  | 1 => some (Value.negint n, rest)
+  | 2 =>
+    if n.toNat > rest.length then
+      none
+    else
+      some (Value.bytes (rest.take n.toNat), rest.drop n.toNat)
+  | 7 =>
+    if n > 255 then
+      none
+    else
+      some (Value.simple n.toUInt8, rest)
+  | _ => none -- TODO: text, array, map, tag
+
+#guard Value.decode (Value.uint 1000).encode == some (Value.uint 1000, [])
+#guard Value.decode (Value.negint 99).encode == some (Value.negint 99, [])         -- -100
+#guard Value.decode (Value.bytes [1, 2, 3, 4]).encode == some (Value.bytes [1, 2, 3, 4], [])
+#guard Value.decode (Value.simple 21).encode == some (Value.simple 21, [])                -- true
+#guard Value.decode [0x44, 1, 2] == none         -- truncated bytes
+#guard Value.decode [0xf9, 0x01, 0x00] == none   -- simple value ≥ 256
+#guard Value.decode [] == none
 
 end Value
 end Cbor
