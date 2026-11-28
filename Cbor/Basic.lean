@@ -170,23 +170,54 @@ def encodeMap : List (Value × Value) -> List UInt8
 
 end
 
+mutual
+def decodeAux : Nat → List UInt8 → Option (Value × List UInt8)
+  | 0, _ => none                         -- out of fuel
+  | fuel + 1, input => do
+    let (majorType, n, rest) ← decodeHead input
+    match majorType with
+    | MajorType.uint => some (Value.uint n, rest)
+    | MajorType.negint => some (Value.negint n, rest)
+    | MajorType.bytes =>
+      if n.toNat > rest.length then
+        none
+      else
+        some (Value.bytes (rest.take n.toNat), rest.drop n.toNat)
+    | MajorType.simple =>
+      if n > 255 then
+        none
+      else
+        some (Value.simple n.toUInt8, rest)
+    | MajorType.array =>
+      let (vs, rest') ← decodeListAux fuel n.toNat rest
+      some (Value.array vs, rest')
+    | MajorType.map =>
+      let (vs, rest') ← decodeMapAux fuel n.toNat rest
+      some (Value.map vs, rest')
+    | MajorType.tag =>
+      let (v, rest') <- (decodeAux fuel rest)
+      some (Value.tag n v, rest')
+    | _ => none -- TODO: text
 
-def decode(bytes: List UInt8): Option (Value × List UInt8) := do
-  let (majorType, n, rest) <- decodeHead bytes
-  match majorType with
-  | MajorType.uint => some (Value.uint n, rest)
-  | MajorType.negint => some (Value.negint n, rest)
-  | MajorType.bytes =>
-    if n.toNat > rest.length then
-      none
-    else
-      some (Value.bytes (rest.take n.toNat), rest.drop n.toNat)
-  | MajorType.simple =>
-    if n > 255 then
-      none
-    else
-      some (Value.simple n.toUInt8, rest)
-  | _ => none -- TODO: text, array, map, tag
+-- decode exactly `k` items, one after another
+def decodeListAux : Nat → Nat → List UInt8 → Option (List Value × List UInt8)
+  | _, 0, bs => some ([], bs)
+  | fuel, k + 1, bs => do
+    let (v, rest) ← decodeAux fuel bs -- decode one item
+    let (vs, rest') ← decodeListAux fuel k rest -- then k more from the leftover
+    some (v :: vs, rest')
+
+def decodeMapAux : Nat -> Nat -> List UInt8 -> Option (List (Value × Value) × List UInt8)
+  | _, 0, bs => some ([], bs)
+  | fuel, k + 1, bs => do
+    let (key, rest1) <- decodeAux fuel bs -- decode the key
+    let (val, rest2) <- decodeAux fuel rest1 -- decode the value, starting after the key
+    let (pairs, rest') <- decodeMapAux fuel k rest2 -- then k more pairs from the leftover
+    some ((key, val) :: pairs, rest')
+end
+
+def decode (bytes : List UInt8) : Option (Value × List UInt8) :=
+  decodeAux (bytes.length + 1) bytes
 
 end Value
 end Cbor

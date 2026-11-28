@@ -3,8 +3,9 @@ import Cbor
 open Cbor
 
 /-!
-RFC 8949 Appendix A test vectors, restricted to the types implemented so far
-(uint, negint, simple, bytes).
+RFC 8949 Appendix A test vectors for every implemented type
+(uint, negint, simple, bytes, array, map, tag), plus hand-computed edge cases
+and malformed inputs that must be rejected.
 
 Each `check v bs` asserts three things:
 - `v` encodes to exactly `bs`,
@@ -52,44 +53,71 @@ def check (v : Value) (bs : List UInt8) : Bool :=
 #guard check (.bytes []) [0x40]                      -- h''
 #guard check (.bytes [0x01, 0x02, 0x03, 0x04]) [0x44, 0x01, 0x02, 0x03, 0x04]  -- h'01020304'
 
-def checkEncode (v : Value) (bs : List UInt8) : Bool :=
-  v.encode == bs
 
 -- Arrays (major type 4)
-#guard checkEncode (.array []) [0x80]                                          -- []
-#guard checkEncode (.array [.uint 1, .uint 2, .uint 3]) [0x83, 0x01, 0x02, 0x03]  -- [1, 2, 3]
-#guard checkEncode                                                             -- [1, [2, 3], [4, 5]]
+#guard check (.array []) [0x80]                                          -- []
+#guard check (.array [.uint 1, .uint 2, .uint 3]) [0x83, 0x01, 0x02, 0x03]  -- [1, 2, 3]
+#guard check                                                             -- [1, [2, 3], [4, 5]]
   (.array [.uint 1, .array [.uint 2, .uint 3], .array [.uint 4, .uint 5]])
   [0x83, 0x01, 0x82, 0x02, 0x03, 0x82, 0x04, 0x05]
-#guard checkEncode                                                             -- [1, 2, ..., 25]
+#guard check                                                             -- [1, 2, ..., 25]
   (.array ((List.range 25).map fun i => .uint (i + 1).toUInt64))
   ([0x98, 0x19] ++ (List.range 23).map (fun i => (i + 1).toUInt8)              -- 0x01..0x17
     ++ [0x18, 0x18, 0x18, 0x19])                                               -- 24, 25
 
 -- Maps (major type 5)
-#guard checkEncode (.map []) [0xa0]                                            -- {}
-#guard checkEncode (.map [(.uint 1, .uint 2), (.uint 3, .uint 4)])             -- {1: 2, 3: 4}
+#guard check (.map []) [0xa0]                                            -- {}
+#guard check (.map [(.uint 1, .uint 2), (.uint 3, .uint 4)])             -- {1: 2, 3: 4}
   [0xa2, 0x01, 0x02, 0x03, 0x04]
 
 -- Tags (major type 6)
-#guard checkEncode (.tag 1 (.uint 1363896240))                                 -- 1(1363896240)
+#guard check (.tag 1 (.uint 1363896240))                                 -- 1(1363896240)
   [0xc1, 0x1a, 0x51, 0x4b, 0x67, 0xb0]
-#guard checkEncode (.tag 23 (.bytes [0x01, 0x02, 0x03, 0x04]))                 -- 23(h'01020304')
+#guard check (.tag 23 (.bytes [0x01, 0x02, 0x03, 0x04]))                 -- 23(h'01020304')
   [0xd7, 0x44, 0x01, 0x02, 0x03, 0x04]
-#guard checkEncode (.tag 24 (.bytes [0x64, 0x49, 0x45, 0x54, 0x46]))           -- 24(h'6449455446')
+#guard check (.tag 24 (.bytes [0x64, 0x49, 0x45, 0x54, 0x46]))           -- 24(h'6449455446')
   [0xd8, 0x18, 0x45, 0x64, 0x49, 0x45, 0x54, 0x46]
-#guard checkEncode (.tag 2 (.bytes [0x01, 0, 0, 0, 0, 0, 0, 0, 0]))            -- 18446744073709551616
+#guard check (.tag 2 (.bytes [0x01, 0, 0, 0, 0, 0, 0, 0, 0]))            -- 18446744073709551616
   [0xc2, 0x49, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
-#guard checkEncode (.tag 3 (.bytes [0x01, 0, 0, 0, 0, 0, 0, 0, 0]))            -- -18446744073709551617
+#guard check (.tag 3 (.bytes [0x01, 0, 0, 0, 0, 0, 0, 0, 0]))            -- -18446744073709551617
   [0xc3, 0x49, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
 
 -- Extra cases (not in the RFC; computed by hand)
-#guard checkEncode (.tag 55799 (.uint 1)) [0xd9, 0xd9, 0xf7, 0x01]             -- 2-byte tag number
-#guard checkEncode (.tag 1 (.tag 2 (.uint 3))) [0xc1, 0xc2, 0x03]              -- nested tags
-#guard checkEncode (.array [.tag 1 (.uint 0), .uint 2]) [0x82, 0xc1, 0x00, 0x02]  -- tag in array
-#guard checkEncode                                                             -- [1, {2: [3]}]
+#guard check (.tag 55799 (.uint 1)) [0xd9, 0xd9, 0xf7, 0x01]             -- 2-byte tag number
+#guard check (.tag 1 (.tag 2 (.uint 3))) [0xc1, 0xc2, 0x03]              -- nested tags
+#guard check (.array [.tag 1 (.uint 0), .uint 2]) [0x82, 0xc1, 0x00, 0x02]  -- tag in array
+#guard check                                                             -- [1, {2: [3]}]
   (.array [.uint 1, .map [(.uint 2, .array [.uint 3])]])
   [0x82, 0x01, 0xa1, 0x02, 0x81, 0x03]
-#guard checkEncode                                                             -- {[1]: 2(h'')}: non-scalar key
+#guard check                                                             -- {[1]: 2(h'')}: non-scalar key
   (.map [(.array [.uint 1], .tag 2 (.bytes []))])
   [0xa1, 0x81, 0x01, 0xc2, 0x40]
+
+-- Deep nesting: the fuel (`bytes.length + 1`) must be enough for any depth
+def nestedArrays : Nat → Value
+  | 0 => .uint 7
+  | n + 1 => .array [nestedArrays n]
+
+def nestedTags : Nat → Value
+  | 0 => .uint 7
+  | n + 1 => .tag 1 (nestedTags n)
+
+#guard check (nestedArrays 1000) ((List.replicate 1000 0x81) ++ [0x07])     -- [[[…[7]…]]]
+#guard check (nestedTags 1000) ((List.replicate 1000 0xc1) ++ [0x07])       -- 1(1(…1(7)…))
+
+/-!
+## Malformed input: must decode to `none`
+-/
+
+#guard Value.decode [] == none                                     -- empty input
+#guard Value.decode [0x1c] == none                                 -- additional info 28 (reserved)
+#guard Value.decode [0x19, 0x03] == none                           -- 2-byte argument, 1 byte present
+#guard Value.decode [0x44, 0x01, 0x02] == none                     -- bytes: says 4, has 2
+#guard Value.decode [0xf9, 0x01, 0x00] == none                     -- simple value >= 256
+#guard Value.decode [0x83, 0x01, 0x02] == none                     -- array: says 3 items, has 2
+#guard Value.decode [0x81] == none                                 -- array: says 1 item, has none
+#guard Value.decode [0x82, 0x01, 0x44, 0x01] == none               -- array: 2nd item truncated
+#guard Value.decode [0xa1, 0x01] == none                           -- map: key with no value
+#guard Value.decode [0xa2, 0x01, 0x02, 0x03] == none               -- map: 2nd pair missing its value
+#guard Value.decode [0xc1] == none                                 -- tag with no item
+#guard Value.decode [0xc1, 0xc2] == none                           -- nested tag with no item
