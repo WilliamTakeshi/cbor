@@ -11,3 +11,6 @@ inductive Value where
 deriving Repr
 
 #check Value.tag 1 (Value.uint 1700000000)
+
+def encode(v: Value): List UInt8 := sorry
+def decode(v: List UInt8): Option (Value × List UInt8) := sorry
