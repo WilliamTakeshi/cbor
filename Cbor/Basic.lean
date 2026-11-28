@@ -1,3 +1,4 @@
+namespace Cbor
 
 inductive Value where
   | uint (v: UInt64)
@@ -12,5 +13,10 @@ deriving Repr
 
 #check Value.tag 1 (Value.uint 1700000000)
 
+namespace Value
+
 def encode(v: Value): List UInt8 := sorry
-def decode(v: List UInt8): Option (Value × List UInt8) := sorry
+def decode(bytes: List UInt8): Option (Value × List UInt8) := sorry
+
+end Value
+end Cbor
