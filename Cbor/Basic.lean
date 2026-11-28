@@ -1,3 +1,4 @@
+import Std.Tactic.BVDecide
 namespace Cbor
 
 inductive Value where
@@ -103,6 +104,78 @@ def decodeHead (bytes : List UInt8) : Option (Fin 8 × UInt64 × List UInt8) :=
 #guard [0, 1, 23, 24, 255, 256, 1000, 65535, 65536, 4294967295, 4294967296,
         18446744073709551615].all fun n =>
   decodeHead (encodeHead 3 n ++ [0xff]) == some (3, n, [0xff])
+
+-- the low 5 bits give back the additional info
+theorem initialByte_and (majorType : Fin 8) (additionalInfo : UInt8) (h : additionalInfo < 32) :
+  initialByte majorType additionalInfo &&& 0x1f = additionalInfo := by
+    unfold initialByte
+    bv_decide
+
+-- the top 3 bits give back the major type
+theorem initialByte_major (majorType : Fin 8) (additionalInfo : UInt8) (h : additionalInfo < 32) :
+  Fin.ofNat 8 (initialByte majorType additionalInfo >>> 5).toNat = majorType := by
+  have hm : majorType.val.toUInt8 < 8 := by
+    rw [UInt8.lt_iff_toNat_lt]
+    simp
+    omega
+  have shift : initialByte majorType additionalInfo >>> 5 = majorType.val.toUInt8 := by
+    unfold initialByte
+    generalize majorType.val.toUInt8 = x at *
+    bv_decide
+  rw [shift]
+  ext
+  simp
+
+theorem decodeHead_encodeHead (m : Fin 8) (n : UInt64) (rest : List UInt8) :
+  decodeHead (encodeHead m n ++ rest) = some (m, n, rest) := by
+  unfold encodeHead
+  split
+  -- n < 24
+  · rename_i h
+    have h32 : n.toUInt8 < 32 := by bv_decide
+    simp only [List.cons_append, List.nil_append, decodeHead]
+    simp only [initialByte_and m _ h32, initialByte_major m _ h32]
+    split
+    · exfalso; bv_decide     -- branch 24: impossible
+    · exfalso; bv_decide     -- branch 25: impossible
+    · exfalso; bv_decide     -- branch 26: impossible
+    · exfalso; bv_decide     -- branch 27: impossible
+    · simp_all               -- branch `ai, rest'`: the real one
+      constructor
+      · bv_decide
+      · bv_decide
+  · split
+    -- n <= 0xFF
+    · simp only [List.cons_append, List.nil_append, decodeHead]
+      simp only [initialByte_and m 24 (by decide), initialByte_major m 24 (by decide)]
+      simp only [Option.some.injEq, Prod.mk.injEq, true_and, and_true]
+      bv_decide
+    · split
+      -- n <= 0xFFFF
+      · simp only [List.cons_append, List.nil_append, decodeHead]
+        simp only [initialByte_and m 25 (by decide), initialByte_major m 25 (by decide)]
+        simp only [Option.some.injEq, Prod.mk.injEq, true_and, and_true]
+        simp only [beToUInt64]
+        simp only [List.foldl_cons, List.foldl_nil]
+        bv_decide
+      · split
+        -- n <= 0xFFFFFFFF
+        · simp only [List.cons_append, List.nil_append,
+          decodeHead, initialByte_and m 26 (by decide),
+          initialByte_major m 26 (by decide),
+          Option.some.injEq, Prod.mk.injEq, true_and,
+          and_true, beToUInt64, List.foldl_cons,
+          List.foldl_nil]
+          bv_decide
+        -- n > 0xFFFFFFFF
+        · simp only [List.cons_append, List.nil_append,
+          decodeHead, initialByte_and m 27 (by decide),
+          initialByte_major m 27 (by decide),
+          Option.some.injEq, Prod.mk.injEq, true_and,
+          and_true, beToUInt64, List.foldl_cons,
+          List.foldl_nil]
+          bv_decide
+
 namespace Value
 
 def encode(v: Value): List UInt8 := sorry
