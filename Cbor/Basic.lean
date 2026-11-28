@@ -148,13 +148,28 @@ theorem decodeHead_encodeHead (m : Fin 8) (n : UInt64) (rest : List UInt8) :
 
 namespace Value
 
+mutual
 def encode(v: Value): List UInt8 :=
   match v with
   | uint n => encodeHead MajorType.uint n
   | negint n => encodeHead MajorType.negint n
   | bytes bs => encodeHead MajorType.bytes bs.length.toUInt64 ++ bs
   | simple s => encodeHead MajorType.simple s.toUInt64
-  | _ => [] -- TODO: text, array, map, tag
+  | array vs => encodeHead MajorType.array vs.length.toUInt64 ++ encodeList vs
+  | map vs => encodeHead MajorType.map vs.length.toUInt64 ++ encodeMap vs
+  | tag n v => encodeHead MajorType.tag n ++ encode v
+  | _ => [] -- TODO: text
+
+def encodeList : List Value -> List UInt8
+  | [] => []
+  | v :: vs => encode v ++ encodeList vs
+
+def encodeMap : List (Value × Value) -> List UInt8
+  | [] => []
+  | (k, v) :: vs => encode k ++ encode v ++ encodeMap vs
+
+end
+
 
 def decode(bytes: List UInt8): Option (Value × List UInt8) := do
   let (majorType, n, rest) <- decodeHead bytes

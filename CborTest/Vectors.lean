@@ -51,3 +51,45 @@ def check (v : Value) (bs : List UInt8) : Bool :=
 -- Byte strings (major type 2)
 #guard check (.bytes []) [0x40]                      -- h''
 #guard check (.bytes [0x01, 0x02, 0x03, 0x04]) [0x44, 0x01, 0x02, 0x03, 0x04]  -- h'01020304'
+
+def checkEncode (v : Value) (bs : List UInt8) : Bool :=
+  v.encode == bs
+
+-- Arrays (major type 4)
+#guard checkEncode (.array []) [0x80]                                          -- []
+#guard checkEncode (.array [.uint 1, .uint 2, .uint 3]) [0x83, 0x01, 0x02, 0x03]  -- [1, 2, 3]
+#guard checkEncode                                                             -- [1, [2, 3], [4, 5]]
+  (.array [.uint 1, .array [.uint 2, .uint 3], .array [.uint 4, .uint 5]])
+  [0x83, 0x01, 0x82, 0x02, 0x03, 0x82, 0x04, 0x05]
+#guard checkEncode                                                             -- [1, 2, ..., 25]
+  (.array ((List.range 25).map fun i => .uint (i + 1).toUInt64))
+  ([0x98, 0x19] ++ (List.range 23).map (fun i => (i + 1).toUInt8)              -- 0x01..0x17
+    ++ [0x18, 0x18, 0x18, 0x19])                                               -- 24, 25
+
+-- Maps (major type 5)
+#guard checkEncode (.map []) [0xa0]                                            -- {}
+#guard checkEncode (.map [(.uint 1, .uint 2), (.uint 3, .uint 4)])             -- {1: 2, 3: 4}
+  [0xa2, 0x01, 0x02, 0x03, 0x04]
+
+-- Tags (major type 6)
+#guard checkEncode (.tag 1 (.uint 1363896240))                                 -- 1(1363896240)
+  [0xc1, 0x1a, 0x51, 0x4b, 0x67, 0xb0]
+#guard checkEncode (.tag 23 (.bytes [0x01, 0x02, 0x03, 0x04]))                 -- 23(h'01020304')
+  [0xd7, 0x44, 0x01, 0x02, 0x03, 0x04]
+#guard checkEncode (.tag 24 (.bytes [0x64, 0x49, 0x45, 0x54, 0x46]))           -- 24(h'6449455446')
+  [0xd8, 0x18, 0x45, 0x64, 0x49, 0x45, 0x54, 0x46]
+#guard checkEncode (.tag 2 (.bytes [0x01, 0, 0, 0, 0, 0, 0, 0, 0]))            -- 18446744073709551616
+  [0xc2, 0x49, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
+#guard checkEncode (.tag 3 (.bytes [0x01, 0, 0, 0, 0, 0, 0, 0, 0]))            -- -18446744073709551617
+  [0xc3, 0x49, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
+
+-- Extra cases (not in the RFC; computed by hand)
+#guard checkEncode (.tag 55799 (.uint 1)) [0xd9, 0xd9, 0xf7, 0x01]             -- 2-byte tag number
+#guard checkEncode (.tag 1 (.tag 2 (.uint 3))) [0xc1, 0xc2, 0x03]              -- nested tags
+#guard checkEncode (.array [.tag 1 (.uint 0), .uint 2]) [0x82, 0xc1, 0x00, 0x02]  -- tag in array
+#guard checkEncode                                                             -- [1, {2: [3]}]
+  (.array [.uint 1, .map [(.uint 2, .array [.uint 3])]])
+  [0x82, 0x01, 0xa1, 0x02, 0x81, 0x03]
+#guard checkEncode                                                             -- {[1]: 2(h'')}: non-scalar key
+  (.map [(.array [.uint 1], .tag 2 (.bytes []))])
+  [0xa1, 0x81, 0x01, 0xc2, 0x40]
