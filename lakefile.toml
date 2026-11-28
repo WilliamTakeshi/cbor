@@ -1,0 +1,10 @@
+name = "cbor"
+version = "0.1.0"
+defaultTargets = ["cbor"]
+
+[[lean_lib]]
+name = "Cbor"
+
+[[lean_exe]]
+name = "cbor"
+root = "Main"
